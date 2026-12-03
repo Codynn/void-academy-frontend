@@ -1,0 +1,12 @@
+/* a {
+    text-decoration: underline blue;
+    color: blue;
+    text-underline-offset: 2px;
+  } */
+
+.cdx-marker{
+    background: transparent;
+    border: 1px solid black;
+    border-radius: 14px;
+    padding: 0px 5px
+}

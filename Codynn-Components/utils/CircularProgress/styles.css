@@ -1,0 +1,33 @@
+.circle {
+    width: 80px;
+    min-width: 80px;  /* Adjust based on your needs */
+    height: 80px; /* Adjust based on your needs */
+    border-radius: 50%; /* Creates a circular shape */
+    background: conic-gradient(
+        black 0% 80%,  /* Blue gradient from 0 to 140 degrees */
+        white 80% 100%/* White gradient from 140 to 360 degrees */
+    );
+    position:relative;
+}
+.circle::after{
+    content: "80%";
+    width: calc(100% - 10px);
+    height: calc(100% - 10px); 
+    margin: 5px;
+    border-radius: inherit;
+    background-color: white;
+    position: absolute;
+    z-index: 40; 
+    display: flex; 
+    justify-content: center;
+    align-items: center;
+}
+
+/* <div
+ref={progressRef}
+className="w-[81px] h-[81px] min-w-[81px] transition-all duration-600 rounded-full bg-black "
+>
+<div className="w-[calc(100%-10px)] h-[calc(100%-10px)] m-[5px] rounded-full bg-white z-10 flex items-center justify-center ">
+<span className=" text-black z-50">{val}%</span>
+</div>
+</div> */

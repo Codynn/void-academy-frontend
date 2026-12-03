@@ -1,0 +1,205 @@
+name: Production
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "**"
+      - ".github/workflows/actions.yaml"
+  workflow_dispatch:
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
+  # Pinned release tooling. Installed outside the project so the app's
+  # package.json / package-lock.json (and `npm ci` in the Dockerfile) are
+  # never touched.
+  SEMANTIC_RELEASE_PACKAGES: >-
+    semantic-release@25
+    @semantic-release/exec@7
+    conventional-changelog-conventionalcommits@9
+
+# One run at a time: versions are computed from the git history, so two runs
+# must not overlap. Runs queue rather than cancel. GitHub keeps only ONE
+# pending run per group; a newer queued run replaces an older queued one,
+# which is fine because the next release covers every commit since the last tag.
+concurrency:
+  group: production-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  # ================================================================
+  # 1. Work out the next version from Conventional Commits (dry run).
+  #    Nothing is tagged or released here. Empty output = no release-worthy
+  #    commits since the last tag (or not running on main).
+  # ================================================================
+  version:
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: write # semantic-release verifies push access even in a dry run
+
+    outputs:
+      version: ${{ steps.next.outputs.version }}
+
+    steps:
+      - name: Checkout (full history, no submodules)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install release tooling
+        run: npm install --prefix "$RUNNER_TEMP/release-tools" --no-audit --no-fund $SEMANTIC_RELEASE_PACKAGES
+
+      - name: Determine next version (dry run)
+        id: next
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION_OUT: ${{ runner.temp }}/next-version
+        run: |
+          "$RUNNER_TEMP/release-tools/node_modules/.bin/semantic-release" --dry-run
+          if [[ -s "$VERSION_OUT" ]]; then
+            echo "version=$(<"$VERSION_OUT")" >> "$GITHUB_OUTPUT"
+          else
+            echo "No release-worthy commits: image will not get a version tag."
+            echo "version=" >> "$GITHUB_OUTPUT"
+          fi
+
+  # ================================================================
+  # 2. Build and push the image (unchanged build, plus version tag/labels).
+  # ================================================================
+  build:
+    needs: version
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      # ----------------------------------
+      # Checkout repo + private submodules
+      # (fine-grained PAT, READ-ONLY)
+      # ----------------------------------
+      - name: Checkout repository with submodules
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.SUBMODULE_PAT }}
+          submodules: recursive
+          fetch-depth: 0
+          persist-credentials: true
+
+      # ----------------------------------
+      # Force Codynn-Components → newMain
+      # ----------------------------------
+      - name: Checkout Codynn-Components newMain
+        id: components
+        run: |
+          cd Codynn-Components
+          git fetch origin
+          git checkout newMain
+          git pull origin newMain
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          cd ..
+
+      # ----------------------------------
+      # Create .env file
+      # ----------------------------------
+      - name: Create .env file
+        run: |
+          cat > .env << 'EOF'
+          ${{ secrets.ENV_PRODUCTION }}
+          EOF
+          cat >> .env << 'EOF'
+          ${{ vars.ENV_PRODUCTION }}
+          EOF
+
+      # ----------------------------------
+      # Login to GHCR
+      # ----------------------------------
+      - name: Login to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # ----------------------------------
+      # Docker metadata
+      #   :main        existing tag (unchanged behaviour)
+      #   :sha-<long>  exact build, for traceability / rollback
+      #   :<x.y.z>     only when this commit triggers a release
+      # ----------------------------------
+      - name: Extract Docker metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: |
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          tags: |
+            type=ref,event=branch
+            type=sha,format=long
+            type=raw,value=${{ needs.version.outputs.version || 'unreleased' }},enable=${{ needs.version.outputs.version != '' }}
+          labels: |
+            org.opencontainers.image.version=${{ needs.version.outputs.version || github.sha }}
+            io.codynn.frontend.codynn-components.revision=${{ steps.components.outputs.sha }}
+
+      # ----------------------------------
+      # Build & push image
+      # ----------------------------------
+      - name: Build & Push Frontend Image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./
+          file: ./Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+
+  # ================================================================
+  # 3. Create the git tag + GitHub Release, only AFTER the image is pushed,
+  #    so a release never exists without its image. Skipped when there is
+  #    nothing to release.
+  # ================================================================
+  release:
+    needs: [version, build]
+    if: needs.version.outputs.version != ''
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout (full history, no submodules)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install release tooling
+        run: npm install --prefix "$RUNNER_TEMP/release-tools" --no-audit --no-fund $SEMANTIC_RELEASE_PACKAGES
+
+      - name: Create tag and GitHub Release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION_OUT: ${{ runner.temp }}/released-version
+          EXPECTED: ${{ needs.version.outputs.version }}
+        run: |
+          "$RUNNER_TEMP/release-tools/node_modules/.bin/semantic-release"
+          released="$(cat "$VERSION_OUT" 2>/dev/null || true)"
+          if [[ "$released" != "$EXPECTED" ]]; then
+            echo "::error::Image was pushed as ${EXPECTED}, but semantic-release released '${released:-nothing}'. Re-run this job once the branch is up to date."
+            exit 1
+          fi
+          echo "### Released v${released}" >> "$GITHUB_STEP_SUMMARY"

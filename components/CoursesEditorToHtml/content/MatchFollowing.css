@@ -1,0 +1,52 @@
+.drag-over {
+    position: relative;
+  }
+  
+.drag-over-before::before {
+  content: "";
+  position: absolute;
+  top: -10px;
+  left: 0%;
+  /* transform: translateX(-50%); */
+  width: 100%;
+  scale: 0 1;
+  height: 2px;
+  background-color: black;
+  transform-origin: center;
+  animation: growWidth 0.25s forwards;
+}
+.drag-over-after::before {
+    content: "";
+    position: absolute;
+    bottom: -10px;
+    left: 0%;
+    /* transform: translateX(-50%); */
+    width: 100%;
+    scale: 0 1;
+    height: 2px;
+    background-color: black;
+    transform-origin: center;
+    animation: growWidth 0.25s forwards;
+  }
+
+@keyframes growWidth {
+  from {
+    scale: 0 1;
+  }
+  to {
+    scale: 1 1;
+  }
+}
+
+.dragging {
+  opacity: 0.5;
+  transform: scale(1.05);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+  z-index: 50;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.drag-target-highlight {
+  background-color: #d1d5db !important;
+  transition: background-color 0.15s ease;
+}
