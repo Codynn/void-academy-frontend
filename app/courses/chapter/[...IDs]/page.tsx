@@ -33,8 +33,6 @@ import { ArrowLeft, Lightbulb } from "lucide-react";
 import { CourseContext } from "@/components/CoursesEditorToHtml/contextProvider/EditorToHtmlProvider";
 import { removeContinueBtnSpacings } from "@/components/CoursesEditorToHtml/utils";
 import { Skeleton } from "@/components/ui/skeleton";
-import { TryItYourself } from "@/components/CoursesEditorToHtml/content/TryItYourself";
-import { CodeRunner } from "@/components/CoursesEditorToHtml/content/CodeRunner";
 import useAudio from "@/components/CoursesEditorToHtml/audio/Audios";
 import { cn } from "@/lib/utils";
 import ContinueBackBtn from "@/components/CoursesEditorToHtml/utils/ContinueBackBtn";
@@ -43,7 +41,6 @@ import toast from "react-hot-toast";
 import ChapterLessonDropdown from "@/components/CoursesEditorToHtml/utils/ChapterLessonDropdown";
 import { FaArrowLeft, FaArrowRight } from "react-icons/fa6";
 import { useChapterStats } from "@/contexts/ChapterStatsProvider";
-import { useCourseLanguage } from "@/app/hooks/useCourseLanguage";
 
 interface ChapterNavItem {
   chapterId: string;
@@ -74,17 +71,6 @@ const getContinueBlockMessage = (section?: any): string | undefined => {
   return undefined;
 };
 
-const getStarterCode = (language: string) => {
-  const normalized = (language || "").toLowerCase().trim();
-  const message = "Start coding here...";
-  if (["python", "ruby", "shell", "bash", "sh", "r", "yaml", "yml", "powershell"].includes(normalized)) return `# ${message}\n`;
-  if (["lua", "sql", "haskell"].includes(normalized)) return `-- ${message}\n`;
-  if (["html", "xml"].includes(normalized)) return `<!-- ${message} -->\n`;
-  if (["css", "scss", "sass", "less"].includes(normalized)) return `/* ${message} */\n`;
-  if (["matlab", "octave"].includes(normalized)) return `% ${message}\n`;
-  return `// ${message}\n`;
-};
-
 const INTERACTIVE_BLOCK_TYPES = [
   "MCQs", "CodeRunner", "fillInTheBlanks", "matchTheFollowing",
   "TrueOrFalse", "multipleBlanks", "draggable", "TryItYourself",
@@ -96,11 +82,6 @@ const findHintInSection = (section?: any): string | null => {
     if (INTERACTIVE_BLOCK_TYPES.includes(block.type) && block.data?.hint) return block.data.hint;
   }
   return null;
-};
-
-const findCodeBlock = (blocks?: any[]) => {
-  if (!Array.isArray(blocks) || blocks.length === 0) return null;
-  return blocks.find((b: any) => b.type === "CodeRunner") || blocks.find((b: any) => b.type === "TryItYourself");
 };
 
 export default function Page({ params }: { params: { IDs: string[] } }) {
@@ -120,16 +101,9 @@ function Chapter({ params }: any) {
   const [visibleContent, setVisibleContent] = useState<any>([]);
 
   const parentRef = useRef<HTMLElement>(null);
-  const [leftWidth, setLeftWidth] = useState(60);
-  const [isResizing, setIsResizing] = useState(false);
-  const [currentCode, setCurrentCode] = useState<any>(null);
-  const [currentCodeType, setCurrentCodeType] = useState<"TryItYourself" | "CodeRunner" | null>(null);
-  const codeLanguage = useCourseLanguage(courseId) ?? "lua";
-  const [codeBlockCount, setCodeBlockCount] = useState(0);
   const [lessonChapters, setLessonChapters] = useState<ChapterNavItem[]>([]);
   const [lessonNavItems, setLessonNavItems] = useState<LessonNavItem[]>([]);
   const [isChapterNavLoading, setIsChapterNavLoading] = useState(false);
-  const [editorFocusTrigger, setEditorFocusTrigger] = useState(0);
 
   const {
     chapterData,
@@ -198,11 +172,6 @@ function Chapter({ params }: any) {
   const hasNextChapterDestination = Boolean(nextChapter || nextLessonFirstChapter);
 
   useEffect(() => {
-    const section = visibleContent?.[currentIndex];
-    if (section && findCodeBlock(section.blocks)) setEditorFocusTrigger((n) => n + 1);
-  }, [currentIndex, visibleContent]);
-
-  useEffect(() => {
     if (searchParams.get("nav") !== "hide") router.replace(`${pathname}?nav=hide`);
   }, [searchParams, pathname, router]);
 
@@ -230,26 +199,6 @@ function Chapter({ params }: any) {
     return () => { isActive = false; };
   }, [courseId, lessonId]);
 
-  useEffect(() => {
-    const handleMouseMove = (e: MouseEvent) => {
-      if (!isResizing) return;
-      const container = document.getElementById("chapter-container");
-      if (!container) return;
-      const rect = container.getBoundingClientRect();
-      const newWidth = ((e.clientX - rect.left) / rect.width) * 100;
-      if (newWidth > 30 && newWidth < 70) setLeftWidth(newWidth);
-    };
-    const handleMouseUp = () => setIsResizing(false);
-    if (isResizing) {
-      document.addEventListener("mousemove", handleMouseMove);
-      document.addEventListener("mouseup", handleMouseUp);
-    }
-    return () => {
-      document.removeEventListener("mousemove", handleMouseMove);
-      document.removeEventListener("mouseup", handleMouseUp);
-    };
-  }, [isResizing]);
-
   // Fetch chapter data (no auth required)
   useEffect(() => {
     fetch(`${BASE_API_URL}/course/${courseId}/lesson/${lessonId}/chapter/${chapterId}`)
@@ -262,14 +211,12 @@ function Chapter({ params }: any) {
         });
         setChapterData(data);
         setVisibleContent([]);
-        setCurrentCode(null);
       });
   }, [courseId, lessonId, chapterId]);
 
   useEffect(() => {
     setCurrentIndex(0);
     setVisibleContent([]);
-    setCurrentCode(null);
     setAnsState("next");
     if (parentRef.current) parentRef.current.scroll({ top: 0, left: 0 });
   }, [courseId, lessonId, chapterId]);
@@ -278,13 +225,6 @@ function Chapter({ params }: any) {
     removeContinueBtnSpacings(parentRef.current);
     if (parentRef.current) parentRef.current.scroll({ top: 0, left: 0 });
   }, [pageIndex]);
-
-  const focusCodeRunnerIfPresent = () => {
-    const hasCodeRunner = visibleContent?.[currentIndex]?.blocks?.some(
-      (block: any) => block.type === "CodeRunner",
-    );
-    if (hasCodeRunner) setEditorFocusTrigger((n) => n + 1);
-  };
 
   const handleNextPage = () => {
     setUnShowContinueIndexes([]);
@@ -327,7 +267,6 @@ function Chapter({ params }: any) {
   const handleNextChapter = () => {
     if (isChapterNavBlocked) {
       toast.error(continueBlockMessage ?? "Complete the task to continue.");
-      focusCodeRunnerIfPresent();
       return;
     }
     if (nextChapter) {
@@ -341,23 +280,8 @@ function Chapter({ params }: any) {
     }
   };
 
-  const extractCodeFromContent = (pageContent: any) => {
-    if (!pageContent?.text?.blocks) { setCurrentCode(null); return; }
-    const codeBlock = findCodeBlock(pageContent.text.blocks);
-    if (codeBlock?.data) {
-      setCurrentCode(codeBlock.data);
-      setCurrentCodeType(codeBlock.type);
-    } else {
-      setCurrentCode(null);
-      setCurrentCodeType(null);
-    }
-  };
-
   useEffect(() => {
     if (chapterData?.content) {
-      const pageBlocks = chapterData.content[pageIndex]?.text?.blocks ?? [];
-      setCodeBlockCount(pageBlocks.filter((b: any) => b.type === "TryItYourself" || b.type === "CodeRunner").length);
-
       const sections = splitBlocksByContinueBtn(chapterData.content[pageIndex]);
       setVisibleContent(sections);
       setTotalLength(sections?.length);
@@ -367,15 +291,6 @@ function Chapter({ params }: any) {
       } else {
         setCurrentIndex(0);
       }
-      extractCodeFromContent(chapterData.content[pageIndex]);
-
-      let foundCode: any = null;
-      let foundCodeType: "TryItYourself" | "CodeRunner" | null = null;
-      for (const section of sections) {
-        const block = findCodeBlock(section.blocks);
-        if (block?.data) { foundCode = block.data; foundCodeType = block.type; break; }
-      }
-      if (foundCode) { setCurrentCode(foundCode); setCurrentCodeType(foundCodeType); }
     }
   }, [chapterData, pageIndex]);
 
@@ -393,10 +308,6 @@ function Chapter({ params }: any) {
 
   useEffect(() => { enterPage(pageIndex); return () => leavePage(pageIndex); }, [pageIndex, enterPage, leavePage]);
   useEffect(() => { resetStats(); }, [courseId, lessonId, chapterId, resetStats]);
-
-  const codePanelData = currentCode ?? { defaultCode: getStarterCode(codeLanguage), language: codeLanguage };
-  const showCodeRunner = currentCodeType === "CodeRunner" && Boolean(currentCode?.solutionCode);
-  const showSecondaryActions = Boolean(currentCode?.showSecondaryActions);
 
   return (
     <Suspense>
@@ -479,8 +390,7 @@ function Chapter({ params }: any) {
 
         <section className="flex flex-1 overflow-hidden md:flex-row flex-col">
           <div
-            style={{ ["--left-width" as any]: `${leftWidth}%` }}
-            className="w-full lg:w-[var(--left-width)] h-[65vh] lg:h-auto overflow-y-auto overflow-x-hidden border-b lg:border-b-0 lg:border-r border-gray-200 dark:border-[#454545] flex flex-col"
+            className="w-full h-full overflow-y-auto overflow-x-hidden flex flex-col"
           >
             <article tabIndex={0} id="course-content" className="hide-scrollbar overflow-y-scroll items-center flex flex-col w-full h-full p-5">
               {visibleContent ? (
@@ -498,7 +408,7 @@ function Chapter({ params }: any) {
                       key={index}
                       content={section}
                       handlePrevPage={handlePrevPage}
-                      showInlineCodeBlocks={codeBlockCount > 1}
+                      showInlineCodeBlocks={false}
                     />
                   </div>
                 ))
@@ -519,41 +429,12 @@ function Chapter({ params }: any) {
                   handleNextPage={handleNextPage}
                   ansState={ansState}
                   blockedMessage={continueBlockMessage}
-                  onBlocked={focusCodeRunnerIfPresent}
+                  onBlocked={() => {}}
                 />
               </div>
             )}
           </div>
 
-          <div
-            onMouseDown={() => setIsResizing(true)}
-            className="hidden lg:block w-1 bg-gray-300 hover:bg-blue-500 cursor-col-resize transition-colors flex-shrink-0 dark:bg-[#333333]"
-          />
-
-          <div
-            style={{ ["--right-width" as any]: `${100 - leftWidth}%` }}
-            className="w-full lg:w-[var(--right-width)] h-full lg:h-auto overflow-auto bg-gray-50 dark:bg-[#1f1f1f] flex flex-col lg:sticky lg:right-0 lg:top-0"
-          >
-            <div className="pl-2 w-full">
-              {showCodeRunner ? (
-                <CodeRunner
-                  key={`code-${pageIndex}-${codeLanguage}`}
-                  data={codePanelData}
-                  id={`code-${pageIndex}`}
-                  index={currentIndex}
-                  focusTrigger={editorFocusTrigger}
-                />
-              ) : (
-                <TryItYourself
-                  key={`code-${pageIndex}-${codeLanguage}`}
-                  data={codePanelData}
-                  id={`code-${pageIndex}`}
-                  index={pageIndex}
-                  showSecondaryActions={showSecondaryActions}
-                />
-              )}
-            </div>
-          </div>
         </section>
       </section>
 

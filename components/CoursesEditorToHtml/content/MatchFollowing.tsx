@@ -21,7 +21,7 @@ import { useSection } from "@/contexts/SectionProvider";
 import { useChapterStats } from "@/contexts/ChapterStatsProvider";
 // import { buttonAudio, finalPageAudio, errorAudio } from "../audio/Audios";
 
-export function MatchFollowing({ data: { leftItems, rightItems } }: any) {
+export function MatchFollowing({ data: { leftItems = [], rightItems = [] } }: any) {
   const { buttonAudio, finalPageAudio, errorAudio } = useAudio();
   const [rItems, setRItems] = useState<any>();
   const [dragIndex, setDragIndex] = useState<any>({ index: -1, item: {} });
@@ -52,7 +52,7 @@ export function MatchFollowing({ data: { leftItems, rightItems } }: any) {
   const router = useRouter();
 
   useEffect(() => {
-    setRItems([...rightItems]);
+    if (Array.isArray(rightItems)) setRItems([...rightItems]);
   }, [rightItems]);
 
   useManageInitialAnsState({ initialState: "selected" });
@@ -145,8 +145,9 @@ export function MatchFollowing({ data: { leftItems, rightItems } }: any) {
         },
         {
           onSuccess: (data) => {
-            setGainedXp(data.data.xpGained);
-            addXp(data.data.xpGained);
+            const xp = data?.data?.xpGained ?? 0;
+            setGainedXp(xp);
+            addXp(xp);
           },
         }
       );

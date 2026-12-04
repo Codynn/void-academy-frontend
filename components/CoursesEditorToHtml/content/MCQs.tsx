@@ -138,8 +138,9 @@ export function MCQs({
         },
         {
           onSuccess: (data) => {
-            setGainedXp(data.data.xpGained);
-            addXp(data.data.xpGained);
+            const xp = data?.data?.xpGained ?? 0;
+            setGainedXp(xp);
+            addXp(xp);
           },
         },
       );

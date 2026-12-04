@@ -86,7 +86,7 @@ export function TrueFalse({ data }: { data: any }) {
           },
           {
             onSuccess: (data) => {
-              setGainedXp(data.data.xpGained);
+              setGainedXp(data?.data?.xpGained ?? 0);
             },
           },
         );

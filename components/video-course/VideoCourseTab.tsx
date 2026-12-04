@@ -170,7 +170,7 @@ const VideoCourseTab = ({
           isCompleted={
             courseData?.data?.completedEpisodes?.includes(episode._id) || false
           }
-          isEnrolled={enrollmentData?.enrolled || false}
+          isEnrolled={true}
           courseId={courseData?.data?.videoCourse._id}
           coursePrice={courseData?.data?.videoCourse.price}
           courseSlug={courseData?.data?.videoCourse.slug}
